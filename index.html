@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Best Money Transfer</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+  
+  <style>
+    body { font-family: 'Segoe UI', sans-serif; background-color: #f3f4f6; }
+    .sidebar-link { cursor: pointer; transition: all 0.2s; }
+    .sidebar-link:hover, .sidebar-link.active { background-color: #1e3a8a; color: white; }
+    #loading-overlay { display: none; position: fixed; inset: 0; background: rgba(255,255,255,0.9); z-index: 100; align-items: center; justify-content: center; flex-direction: column; }
+    .loader { border: 4px solid #f3f3f3; border-top: 4px solid #3498db; border-radius: 50%; width: 50px; height: 50px; animation: spin 1s linear infinite; }
+    @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    @media print {
+      body * { visibility: hidden; }
+      #receipt-modal, #receipt-modal * { visibility: visible; }
+      #receipt-modal { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: white; display: flex; align-items: flex-start; justify-content: center; padding-top: 20px; }
+      #receipt-box { border: none; width: 80mm; }
+      .no-print { display: none !important; }
+    }
+  </style>
+</head>
+<body class="h-screen flex overflow-hidden">
+
+  <script>
+    // **********************************************
+    // PASTE YOUR DEPLOYED URL HERE
+    // **********************************************
+    const API_URL = "https://script.google.com/macros/s/AKfycbxVdStKRpudM-brnzn8JbueC01CvffYCxyXI9xhbYZi6Kcc-V3zoUsu8HA3nupzsdBYlA/exec"; 
+  </script>
+
+  <div id="loading-overlay"><div class="loader mb-4"></div><p class="text-blue-800 font-bold">Processing...</p></div>
+
+  <div id="auth-screen" class="fixed inset-0 bg-blue-900 z-50 flex items-center justify-center">
+    <div class="bg-white p-8 rounded-lg shadow-xl w-96 text-center">
+      <h2 class="text-2xl font-bold text-blue-800 mb-2">Best Money Transfer</h2>
+      <input type="password" id="login-pin" placeholder="PIN (1234)" class="w-full p-3 border rounded mb-4 text-center text-xl tracking-widest">
+      <button onclick="login()" class="w-full bg-blue-600 text-white p-3 rounded font-bold">LOGIN</button>
+    </div>
+  </div>
+
+  <aside class="w-64 bg-white shadow-md hidden flex-col" id="sidebar">
+    <div class="p-6 bg-blue-800 text-white"><h1 class="text-xl font-bold"><i class="fas fa-wallet mr-2"></i> BEST MT</h1></div>
+    <nav class="flex-1 mt-4">
+      <a onclick="nav('dashboard')" class="sidebar-link block p-4 text-gray-700 active"><i class="fas fa-chart-line w-6"></i> Dashboard</a>
+      <a onclick="nav('customers')" class="sidebar-link block p-4 text-gray-700"><i class="fas fa-user-tie w-6"></i> Customers</a>
+      <a onclick="nav('accounts')" class="sidebar-link block p-4 text-gray-700"><i class="fas fa-users w-6"></i> Beneficiaries</a>
+      <a onclick="nav('transfer')" class="sidebar-link block p-4 text-gray-700"><i class="fas fa-exchange-alt w-6"></i> Transfer</a>
+      <a onclick="nav('updater')" class="sidebar-link block p-4 text-gray-700"><i class="fas fa-edit w-6"></i> Update</a>
+    </nav>
+    <div class="p-4 border-t"><button onclick="location.reload()" class="text-red-500 text-sm font-bold w-full text-left">Logout</button></div>
+  </aside>
+
+  <main class="flex-1 overflow-y-auto p-8 hidden" id="main-content">
+    
+    <section id="view-dashboard">
+      <h2 class="text-2xl font-bold text-gray-800 mb-6">Dashboard</h2>
+      <div class="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8">
+        <div class="bg-white p-6 rounded shadow border-l-4 border-blue-500"><p class="text-sm">Total Transferred</p><h3 class="text-2xl font-bold" id="kpi-total">...</h3></div>
+        <div class="bg-white p-6 rounded shadow border-l-4 border-green-500"><p class="text-sm">Fees Collected</p><h3 class="text-2xl font-bold" id="kpi-fees">...</h3></div>
+        <div class="bg-white p-6 rounded shadow border-l-4 border-purple-500"><p class="text-sm">Total Txns</p><h3 class="text-2xl font-bold" id="kpi-count">...</h3></div>
+        <div class="bg-white p-6 rounded shadow border-l-4 border-yellow-500"><p class="text-sm">Today's Txns</p><h3 class="text-2xl font-bold" id="kpi-today">...</h3></div>
+      </div>
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div class="bg-white p-6 rounded shadow h-80"><canvas id="chart-line"></canvas></div>
+        <div class="bg-white p-6 rounded shadow h-80"><canvas id="chart-pie"></canvas></div>
+      </div>
+    </section>
+
+    <section id="view-customers" class="hidden">
+      <h2 class="text-2xl font-bold text-gray-800 mb-6">Add Sender</h2>
+      <div class="bg-white p-6 rounded shadow max-w-2xl">
+        <form onsubmit="handleCustomerSubmit(event)">
+          <div class="grid grid-cols-2 gap-4">
+            <input type="text" name="name" placeholder="Full Name" required class="p-2 border rounded w-full">
+            <input type="text" name="mobile" placeholder="Mobile" required class="p-2 border rounded w-full">
+            <input type="email" name="email" placeholder="Email" class="p-2 border rounded w-full">
+            <select name="proofType" class="p-2 border rounded w-full"><option>Aadhar Card</option><option>PAN Card</option></select>
+            <input type="text" name="proofNum" placeholder="ID Number" class="p-2 border rounded w-full">
+            <textarea name="address" placeholder="Address" class="p-2 border rounded w-full col-span-2"></textarea>
+          </div>
+          <button type="submit" class="mt-4 bg-blue-600 text-white px-6 py-2 rounded font-bold">Create Customer</button>
+        </form>
+      </div>
+    </section>
+
+    <section id="view-accounts" class="hidden">
+      <h2 class="text-2xl font-bold text-gray-800 mb-6">Add Beneficiary</h2>
+      <div class="bg-white p-6 rounded shadow max-w-2xl">
+        <form onsubmit="handleAccountSubmit(event)">
+          <div class="mb-4"><label>Select Sender</label><select id="acc-cust-select" name="custId" class="w-full p-2 border rounded" required><option>Loading...</option></select></div>
+          <div class="grid grid-cols-2 gap-4">
+            <select name="bank" class="w-full p-2 border rounded" required><option value="">Select Bank</option><option>State Bank of India (SBI)</option><option>HDFC Bank</option><option>ICICI Bank</option><option>Canara Bank</option><option>IOB</option><option>Other</option></select>
+            <input type="text" name="holder" placeholder="Beneficiary Name" required class="p-2 border rounded w-full">
+            <input type="text" name="accNum" placeholder="Account Number" required class="p-2 border rounded w-full">
+            <input type="text" name="ifsc" placeholder="IFSC Code" required class="p-2 border rounded w-full">
+            <select name="type" class="p-2 border rounded w-full"><option>Savings</option><option>Current</option></select>
+            <input type="text" name="upi" placeholder="UPI ID" class="p-2 border rounded w-full">
+            <div class="col-span-2"><label><input type="checkbox" name="isPrimary"> Primary Account</label></div>
+          </div>
+          <button type="submit" class="mt-4 bg-green-600 text-white px-6 py-2 rounded font-bold">Save Beneficiary</button>
+        </form>
+      </div>
+    </section>
+
+    <section id="view-transfer" class="hidden">
+      <h2 class="text-2xl font-bold text-gray-800 mb-6">Process Transfer</h2>
+      <div class="flex gap-6">
+        <div class="bg-white p-6 rounded shadow w-full md:w-2/3">
+          <form onsubmit="handleTxnSubmit(event)">
+            <div class="mb-4"><label>1. Select Sender</label><select id="txn-cust-select" name="custId" class="w-full p-3 border rounded bg-blue-50" onchange="loadAccounts(this.value)" required><option>Select Customer...</option></select></div>
+            <div class="mb-4"><label>2. Select Beneficiary</label><select id="txn-acc-select" name="accId" class="w-full p-3 border rounded bg-green-50" required><option>(Select Sender First)</option></select></div>
+            <div class="grid grid-cols-2 gap-4 mb-4">
+               <div>
+                 <label>Amount (₹)</label>
+                 <input type="number" id="txn-amount" name="amount" class="w-full p-3 border rounded text-lg" step="0.01" oninput="calc()" required>
+               </div>
+               <div>
+                 <label>Fee (1%)</label>
+                 <input type="number" id="txn-fee" name="fee" class="w-full p-3 border rounded text-lg" value="0" step="0.01" oninput="calcTotal()">
+               </div>
+            </div>
+            <div class="mb-4 bg-gray-100 p-4 rounded text-right"><p>Total: <span id="txn-total-display" class="font-bold text-2xl text-blue-800">₹0.00</span></p></div>
+            <input type="text" name="senderBank" placeholder="Sender Method (Cash/GPay)" class="w-full p-2 border rounded mb-4">
+            <input type="text" name="remarks" placeholder="Remarks" class="w-full p-2 border rounded mb-4">
+            <button type="submit" class="w-full bg-blue-800 text-white py-3 rounded font-bold shadow-lg">CONFIRM TRANSFER</button>
+          </form>
+        </div>
+      </div>
+    </section>
+
+    <div id="receipt-modal" class="hidden fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center">
+        <div id="receipt-box" class="w-96" style="background:white; padding:20px; font-family:'Courier New', monospace; border:1px dashed #333;">
+            <div class="text-center">
+                <h2 class="text-xl font-bold">BEST MONEY TRANSFER</h2>
+                <div style="border-top:2px dashed #333; margin:10px 0;"></div>
+                <h3 class="font-bold text-lg">PAYMENT RECEIPT</h3>
+            </div>
+            <div class="text-sm mt-4 space-y-2">
+                <div class="flex justify-between"><span>Date:</span> <span id="bill-date" class="font-bold"></span></div>
+                <div class="flex justify-between"><span>Txn ID:</span> <span id="bill-id" class="font-bold"></span></div>
+                <div style="border-top:2px dashed #333; margin:10px 0;"></div>
+                <div class="flex justify-between"><span>Sender:</span> <span id="bill-sender"></span></div>
+                <div class="flex justify-between"><span>Receiver:</span> <span id="bill-receiver"></span></div>
+                <div class="flex justify-between"><span>Bank:</span> <span id="bill-bank"></span></div>
+                <div style="border-top:2px dashed #333; margin:10px 0;"></div>
+                <div class="flex justify-between"><span>Amount:</span> <span class="font-bold">₹<span id="bill-amt"></span></span></div>
+                <div class="flex justify-between"><span>Fee:</span> <span>₹<span id="bill-fee"></span></span></div>
+                <div style="border-top:2px dashed #333; margin:10px 0;"></div>
+                <div class="flex justify-between text-lg font-bold"><span>TOTAL:</span> <span>₹<span id="bill-total"></span></span></div>
+            </div>
+            <div class="mt-6 flex flex-col gap-2 no-print">
+                <button onclick="window.print()" class="bg-gray-800 text-white py-2 rounded font-bold">PRINT BILL</button>
+                <button onclick="sendWhatsApp()" class="bg-green-600 text-white py-2 rounded font-bold">SEND TO WHATSAPP</button>
+                <button onclick="document.getElementById('receipt-modal').classList.add('hidden')" class="bg-red-500 text-white py-2 rounded font-bold">CLOSE</button>
+            </div>
+        </div>
+    </div>
+    
+    <section id="view-updater" class="hidden">
+       <div class="bg-white p-6 rounded shadow mb-6">
+          <input type="text" id="search-id" placeholder="Enter ID (e.g. CUST-001)" class="p-2 border rounded">
+          <button onclick="searchRecord()" class="bg-gray-800 text-white px-4 py-2 rounded">Search</button>
+       </div>
+       <div id="edit-result" class="hidden bg-white p-6 rounded shadow border-l-4 border-yellow-500">
+           <div id="edit-fields" class="grid gap-4 mb-4"></div>
+           <button onclick="saveUpdates()" class="bg-yellow-600 text-white px-6 py-2 rounded font-bold">Save Changes</button>
+       </div>
+    </section>
+
+  </main>
+
+  <script>
+    let currentBill = {};
+    let editConfig = {};
+
+    function showLoading(show) { document.getElementById('loading-overlay').style.display = show ? 'flex' : 'none'; }
+
+    async function apiCall(action, payload = {}, method = 'GET') {
+        showLoading(true);
+        try {
+            if (method === 'GET') {
+                const params = new URLSearchParams({ action, ...payload }).toString();
+                const res = await fetch(`${API_URL}?${params}`);
+                const data = await res.json();
+                showLoading(false);
+                return data;
+            } else {
+                const res = await fetch(API_URL, { method: 'POST', body: JSON.stringify({ action, ...payload }) });
+                const data = await res.json();
+                showLoading(false);
+                return data;
+            }
+        } catch (err) {
+            showLoading(false);
+            alert("Connection Error! Check internet or deployment.");
+        }
+    }
+
+    function login() {
+        if(document.getElementById('login-pin').value === "1234") {
+            document.getElementById('auth-screen').style.display = 'none';
+            document.getElementById('sidebar').style.display = 'flex';
+            document.getElementById('main-content').classList.remove('hidden');
+            loadDashboard();
+            loadCustomers();
+        } else alert("Invalid PIN");
+    }
+
+    function nav(view) {
+        document.querySelectorAll('section').forEach(el => el.classList.add('hidden'));
+        document.getElementById('view-' + view).classList.remove('hidden');
+        if(view === 'dashboard') loadDashboard();
+        if(view === 'transfer') loadCustomers();
+    }
+
+    async function loadDashboard() {
+        const data = await apiCall('getDashboard');
+        if(!data) return;
+        document.getElementById('kpi-total').innerText = '₹' + data.kpi.totalAmount;
+        document.getElementById('kpi-fees').innerText = '₹' + data.kpi.totalFees;
+        document.getElementById('kpi-count').innerText = data.kpi.totalTrans;
+        document.getElementById('kpi-today').innerText = data.kpi.todayCount;
+        
+        if(window.chart1) window.chart1.destroy();
+        if(window.chart2) window.chart2.destroy();
+
+        window.chart1 = new Chart(document.getElementById('chart-line'), { type: 'line', data: { labels: data.charts.months, datasets: [{ label: 'Sales', data: data.charts.sales, borderColor: 'blue', tension:0.3, fill:true }] }});
+        
+        window.chart2 = new Chart(document.getElementById('chart-pie'), { type: 'doughnut', data: { labels: ['Completed', 'Pending', 'Failed'], datasets: [{ data: data.charts.statuses, backgroundColor: ['#10b981', '#f59e0b', '#ef4444'] }] }});
+    }
+
+    async function loadCustomers() {
+        const data = await apiCall('getCustomers');
+        const opts = '<option value="">Select Customer</option>' + data.map(c => `<option value="${c.id}">${c.name} (${c.mobile})</option>`).join('');
+        document.getElementById('acc-cust-select').innerHTML = opts;
+        document.getElementById('txn-cust-select').innerHTML = opts;
+    }
+
+    async function loadAccounts(custId) {
+        document.getElementById('txn-acc-select').innerHTML = '<option>Loading...</option>';
+        const data = await apiCall('getAccounts', { id: custId });
+        const opts = '<option value="">Select Beneficiary</option>' + data.map(a => `<option value="${a.id}">${a.holder} - ${a.bank} (${a.number})</option>`).join('');
+        document.getElementById('txn-acc-select').innerHTML = opts;
+    }
+
+    async function handleCustomerSubmit(e) {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        const res = await apiCall('addCustomer', Object.fromEntries(fd.entries()), 'POST');
+        alert(res.message); e.target.reset(); loadCustomers();
+    }
+
+    async function handleAccountSubmit(e) {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        const data = Object.fromEntries(fd.entries());
+        data.isPrimary = data.isPrimary ? 'Yes' : 'No';
+        const res = await apiCall('addAccount', data, 'POST');
+        alert(res.message); e.target.reset();
+    }
+
+    function calc() {
+        const amt = parseFloat(document.getElementById('txn-amount').value) || 0;
+        document.getElementById('txn-fee').value = (amt * 0.01).toFixed(2);
+        calcTotal();
+    }
+    function calcTotal() {
+        const amt = parseFloat(document.getElementById('txn-amount').value) || 0;
+        const fee = parseFloat(document.getElementById('txn-fee').value) || 0;
+        document.getElementById('txn-total-display').innerText = "₹" + (amt + fee).toFixed(2);
+    }
+
+    async function handleTxnSubmit(e) {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        const data = Object.fromEntries(fd.entries());
+        data.total = (parseFloat(data.amount) + parseFloat(data.fee)).toFixed(2);
+        
+        const res = await apiCall('addTransaction', data, 'POST');
+        
+        // Receipt Logic
+        const sText = document.getElementById('txn-cust-select').selectedOptions[0].text;
+        const rText = document.getElementById('txn-acc-select').selectedOptions[0].text;
+        
+        document.getElementById('bill-date').innerText = new Date().toLocaleDateString();
+        document.getElementById('bill-id').innerText = res.message.split(": ")[1];
+        document.getElementById('bill-sender').innerText = sText.split(' (')[0];
+        document.getElementById('bill-receiver').innerText = rText.split(' - ')[0];
+        document.getElementById('bill-bank').innerText = rText.split(' - ')[1];
+        document.getElementById('bill-amt').innerText = data.amount;
+        document.getElementById('bill-fee').innerText = data.fee;
+        document.getElementById('bill-total').innerText = data.total;
+        
+        document.getElementById('receipt-modal').classList.remove('hidden');
+
+        const mobile = sText.match(/\d{10}/)?.[0];
+        currentBill = { phone: mobile, msg: `*PAYMENT RECEIPT*\nDate: ${new Date().toLocaleDateString()}\nSent To: ${rText.split(' - ')[0]}\nAmount: ₹${data.amount}\nTotal: ₹${data.total}\nTxn ID: ${res.message.split(": ")[1]}\nThank you!` };
+        
+        e.target.reset();
+        document.getElementById('txn-total-display').innerText = "₹0.00";
+        loadDashboard();
+    }
+
+    function sendWhatsApp() {
+        let ph = currentBill.phone || prompt("Enter Customer WhatsApp Number:");
+        if(ph) window.open(`https://wa.me/91${ph}?text=${encodeURIComponent(currentBill.msg)}`, '_blank');
+    }
+
+    // --- SEARCH (FIXED HEADERS) ---
+    async function searchRecord() {
+        const id = document.getElementById('search-id').value;
+        const res = await apiCall('search', { id: id });
+        if(!res.success) { alert(res.message); return; }
+        
+        const div = document.getElementById('edit-fields'); div.innerHTML = '';
+        editConfig = { sheetName: res.type, row: res.row };
+        document.getElementById('edit-result').classList.remove('hidden');
+        
+        res.data.forEach((val, i) => {
+            if(i === 0) return;
+            const label = res.headers ? res.headers[i] : `Field ${i}`;
+            div.innerHTML += `<div><label class="text-xs font-bold text-gray-500">${label}</label><input class="edit-inp w-full p-2 border" data-col="${i+1}" value="${val}"></div>`;
+        });
+    }
+
+    async function saveUpdates() {
+        const updates = Array.from(document.querySelectorAll('.edit-inp')).map(inp => ({ col: parseInt(inp.dataset.col), val: inp.value }));
+        const res = await apiCall('updateRecord', { ...editConfig, updates }, 'POST');
+        alert(res.message);
+        document.getElementById('edit-result').classList.add('hidden');
+    }
+  </script>
+</body>
+</html>
